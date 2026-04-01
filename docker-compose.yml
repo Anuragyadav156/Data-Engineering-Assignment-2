@@ -1,0 +1,93 @@
+services:
+  # ─── PostgreSQL ────────────────────────────────────────────────────────────
+  postgres:
+    image: postgres:15-alpine
+    container_name: employee_postgres
+    environment:
+      POSTGRES_DB: employee_db
+      POSTGRES_USER: spark_user
+      POSTGRES_PASSWORD: spark_pass
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./sql/init.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U spark_user -d employee_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - spark_net
+
+  # ─── Spark Master ──────────────────────────────────────────────────────────
+  spark-master:
+    image: bitnamilegacy/spark:3.5.5
+    container_name: spark_master
+    environment:
+      - SPARK_MODE=master
+      - SPARK_RPC_AUTHENTICATION_ENABLED=no
+      - SPARK_RPC_ENCRYPTION_ENABLED=no
+      - SPARK_LOCAL_STORAGE_ENCRYPTION_ENABLED=no
+      - SPARK_SSL_ENABLED=no
+    ports:
+      - "8080:8080"   # Spark Web UI
+      - "7077:7077"   # Spark master port
+    volumes:
+      - ./spark:/opt/spark-apps
+      - ./data:/opt/spark-data
+      - ./drivers:/opt/spark-drivers
+    networks:
+      - spark_net
+
+  # ─── Spark Worker ──────────────────────────────────────────────────────────
+  spark-worker:
+    image: bitnamilegacy/spark:3.5.5
+    container_name: spark_worker
+    environment:
+      - SPARK_MODE=worker
+      - SPARK_MASTER_URL=spark://spark-master:7077
+      - SPARK_WORKER_MEMORY=2G
+      - SPARK_WORKER_CORES=2
+      - SPARK_RPC_AUTHENTICATION_ENABLED=no
+      - SPARK_RPC_ENCRYPTION_ENABLED=no
+    depends_on:
+      - spark-master
+    volumes:
+      - ./spark:/opt/spark-apps
+      - ./data:/opt/spark-data
+      - ./drivers:/opt/spark-drivers
+    networks:
+      - spark_net
+
+  # ─── Spark Submit (runs the pipeline) ─────────────────────────────────────
+  spark-submit:
+    image: bitnamilegacy/spark:3.5.5
+    container_name: spark_submit
+    depends_on:
+      postgres:
+        condition: service_healthy
+      spark-master:
+        condition: service_started
+    environment:
+      - SPARK_MODE=client
+    volumes:
+      - ./spark:/opt/spark-apps
+      - ./data:/opt/spark-data
+      - ./drivers:/opt/spark-drivers
+    command: >
+      spark-submit
+        --master spark://spark-master:7077
+        --jars /opt/spark-drivers/postgresql-42.7.1.jar
+        --driver-memory 1g
+        --executor-memory 1g
+        /opt/spark-apps/employee_pipeline.py
+    networks:
+      - spark_net
+
+volumes:
+  postgres_data:
+
+networks:
+  spark_net:
+    driver: bridge

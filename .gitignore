@@ -1,0 +1,18 @@
+# Data files
+data/
+*.csv
+
+# Downloaded Drivers
+drivers/
+*.jar
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+
+# OS / Editor Files
+.DS_Store
+.idea/
+.vscode/
+*.swp
